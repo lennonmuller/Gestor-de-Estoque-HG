@@ -15,6 +15,10 @@
   --color-forest-hover: #163B2D;
   --color-sage-wash: #EAF2EE;
   --color-sage-border: #C7DCD1;
+
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
 }
 
 :root {
@@ -22,6 +26,15 @@
   font-family: var(--font-sans);
   background-color: var(--color-canvas);
   color: var(--color-ink);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --surface-shadow-sm: 0 1px 2px rgba(26, 36, 30, 0.04);
+  --surface-shadow-md: 0 12px 32px -12px rgba(26, 36, 30, 0.14), 0 2px 6px rgba(26, 36, 30, 0.04);
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
@@ -42,9 +55,312 @@ h1, h2, h3, h4 {
   font-variant-numeric: tabular-nums;
 }
 
+.tabular-display {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+}
+
 .font-mono-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* Tactile press feedback (Emil Kowalski design engineering) */
+.pressable {
+  transition:
+    transform 140ms var(--ease-press),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    opacity 160ms ease;
+}
+
+.pressable:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.card-interactive {
+  transition:
+    transform 220ms var(--ease-out-quint),
+    border-color 180ms ease,
+    box-shadow 220ms var(--ease-out-quint);
+}
+
+.card-interactive:hover {
+  border-color: #C7DCD1;
+  box-shadow: var(--surface-shadow-sm);
+}
+
+/* Compositor-only motion primitives */
+@keyframes enterFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes viewEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes scrimFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes drawerSlideIn {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes barScaleX {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes colScaleY {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes heroImageSettle {
+  from {
+    opacity: 0.72;
+    transform: scale(1.03);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-enter {
+  animation: enterFadeUp 360ms var(--ease-out-quint) backwards;
+}
+
+.animate-view-enter {
+  animation: viewEnter 220ms var(--ease-out-quint) backwards;
+}
+
+.animate-scrim {
+  animation: scrimFadeIn 180ms ease-out both;
+}
+
+.animate-modal {
+  animation: modalPopIn 220ms var(--ease-out-expo) both;
+}
+
+.animate-drawer {
+  animation: drawerSlideIn 260ms var(--ease-out-expo) both;
+}
+
+.animate-bar-x {
+  transform-origin: left center;
+  animation: barScaleX 520ms var(--ease-out-quint) both;
+}
+
+.animate-col-y {
+  transform-origin: center bottom;
+  animation: colScaleY 480ms var(--ease-out-quint) both;
+}
+
+.animate-hero-img {
+  animation: heroImageSettle 680ms var(--ease-out-expo) both;
+}
+
+/* Below-the-fold scroll reveal */
+.scroll-reveal {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+  transition:
+    opacity 480ms var(--ease-out-quint),
+    transform 480ms var(--ease-out-quint);
+}
+
+.scroll-reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Lightweight Bottle-Liquid Motion (hover-only surface wave, 0% idle cost) */
+@keyframes liquidSettleY {
+  from {
+    transform: scaleY(0);
+    opacity: 0.55;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes liquidSettleX {
+  from {
+    transform: scaleX(0);
+    opacity: 0.6;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes bottleWaveSlide {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.liquid-bar-x {
+  position: relative;
+  overflow: hidden;
+  transform-origin: left center;
+  animation: liquidSettleX 480ms var(--ease-out-quint) both;
+}
+
+.liquid-bar-x-slow {
+  animation-duration: 540ms;
+}
+
+.liquid-col-vessel {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px 10px 4px 4px;
+}
+
+.liquid-col-fill {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: center bottom;
+  border-radius: 8px 8px 4px 4px;
+  animation: liquidSettleY 480ms var(--ease-out-quint) both;
+  transition: border-radius 180ms ease;
+}
+
+.liquid-col-fill-active {
+  border-radius: 0 0 4px 4px;
+}
+
+.liquid-surface-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+  height: 9px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.liquid-surface-wave svg {
+  display: block;
+  width: 200%;
+  height: 100%;
+  will-change: transform;
+  animation: bottleWaveSlide 2.6s linear infinite;
+}
+
+.liquid-surface-wave-alt svg {
+  animation-duration: 3.1s;
+  animation-direction: reverse;
+}
+
+.liquid-track {
+  background-color: #EFECE4;
+}
+
+.liquid-track-subtle {
+  background-color: rgba(239, 236, 228, 0.5);
+}
+
+.liquid-forest {
+  background: linear-gradient(180deg, #27644C 0%, #1E4D3B 100%);
+}
+
+.liquid-forest-x {
+  background: linear-gradient(90deg, #163B2D 0%, #1E4D3B 100%);
+}
+
+.liquid-amber {
+  background: linear-gradient(180deg, #EA922B 0%, #D97706 100%);
+}
+
+.liquid-amber-x {
+  background: linear-gradient(90deg, #B45309 0%, #D97706 100%);
+}
+
+.liquid-sage {
+  background: linear-gradient(180deg, #5BA381 0%, #4E8C6F 100%);
+}
+
+.liquid-sage-x {
+  background: linear-gradient(90deg, #15803D 0%, #2E9B5C 100%);
+}
+
+.liquid-red-x {
+  background: linear-gradient(90deg, #991B1B 0%, #C53030 100%);
+}
+
+.liquid-yellow-x {
+  background: linear-gradient(90deg, #A16207 0%, #CA8A04 100%);
+}
+
+.liquid-light-x {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.96) 100%);
+}
+
+.hero-grain-surface {
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(234, 242, 238, 0.58) 0%, rgba(255, 255, 255, 0) 58%),
+    #FFFFFF;
+}
+
+.forest-liquid-card {
+  background:
+    radial-gradient(110% 80% at 92% 10%, rgba(78, 140, 111, 0.36) 0%, rgba(30, 77, 59, 0) 62%),
+    linear-gradient(160deg, #1E4D3B 0%, #15392B 100%);
 }
 
 :focus-visible {
@@ -53,8 +369,39 @@ h1, h2, h3, h4 {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-enter,
+  .animate-view-enter,
+  .animate-modal,
+  .animate-drawer,
+  .animate-bar-x,
+  .animate-col-y,
+  .animate-hero-img,
+  .liquid-bar-x,
+  .liquid-col-fill {
+    animation: scrimFadeIn 140ms ease both !important;
+    transform: none !important;
+  }
+
+  .liquid-bar-x::after,
+  .liquid-surface-wave svg {
+    animation: none !important;
+  }
+
+  .scroll-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .pressable:active:not(:disabled) {
+    transform: none !important;
+  }
+
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
 }

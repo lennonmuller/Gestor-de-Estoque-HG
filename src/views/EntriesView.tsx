@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Minus, Plus, PackagePlus } from 'lucide-react';
+import { SegmentedTabs } from '../components/Motion';
 import { addDaysIso } from '../domain/fefo';
 import type {
   JuiceLot,
@@ -147,36 +148,18 @@ export function EntriesView({
               Compras e empréstimos recebidos atualizam o mesmo estoque geral mantendo a origem rastreável
             </p>
           </div>
-          <div className="inline-flex rounded-lg border border-[#E2DFD5] bg-[#F6F5F0] p-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                setTab('purchase');
-                setError(null);
-              }}
-              className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                tab === 'purchase'
-                  ? 'bg-[#1E4D3B] text-white'
-                  : 'text-[#5B665F] hover:text-[#1A241E]'
-              }`}
-            >
-              A. Compra
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('loan_in');
-                setError(null);
-              }}
-              className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                tab === 'loan_in'
-                  ? 'bg-[#1E4D3B] text-white'
-                  : 'text-[#5B665F] hover:text-[#1A241E]'
-              }`}
-            >
-              B. Empréstimo Recebido
-            </button>
-          </div>
+          <SegmentedTabs
+            ariaLabel="Tipo de entrada"
+            value={tab}
+            onChange={(next) => {
+              setTab(next);
+              setError(null);
+            }}
+            options={[
+              { id: 'purchase', label: 'A. Compra' },
+              { id: 'loan_in', label: 'B. Empréstimo Recebido' },
+            ]}
+          />
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -354,7 +337,7 @@ export function EntriesView({
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#1E4D3B] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#163B2D] disabled:opacity-50"
+              className="pressable inline-flex items-center gap-2 rounded-lg bg-[#1E4D3B] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#163B2D] disabled:opacity-50"
             >
               <PackagePlus className="h-4 w-4" />
               <span>
@@ -384,6 +367,7 @@ export function EntriesView({
                 <th className="px-3 py-2 text-right">Inicial</th>
                 <th className="px-3 py-2 text-right">Atual</th>
                 <th className="px-3 py-2">Validade</th>
+                <th className="px-3 py-2">Estado</th>
                 <th className="pl-3 py-2 text-right">Custo Unit.</th>
               </tr>
             </thead>
@@ -391,13 +375,23 @@ export function EntriesView({
               {recentLots.map((lot) => {
                 const fl = flavorMap.get(lot.flavorId);
                 const catName = fl ? catMap.get(fl.categoryId) || '' : '';
-                const expired = lot.expiryDate < refDate && lot.qtyRemaining > 0;
+                const isClosedExpired = lot.status === 'expired_closed';
+                const expired = isClosedExpired || (lot.expiryDate < refDate && lot.qtyRemaining > 0);
+                const statusBadge = isClosedExpired
+                  ? { label: `Vencido e Encerrado${lot.qtyExpiredWrittenOff ? ` (${lot.qtyExpiredWrittenOff})` : ''}`, cls: 'bg-[#FEF2F2] text-[#991B1B]' }
+                  : lot.status === 'depleted' || lot.qtyRemaining === 0
+                    ? { label: 'Esgotado', cls: 'bg-[#F6F5F0] text-[#5B665F]' }
+                    : expired
+                      ? { label: 'Vencido (pendente)', cls: 'bg-[#FEF2F2] text-[#C53030]' }
+                      : { label: 'Ativo', cls: 'bg-[#F0FDF4] text-[#15803D]' };
                 const originLabel =
                   lot.originType === 'purchase'
                     ? 'Compra Direta'
                     : lot.originType === 'loan_in'
                       ? `Empréstimo de ${storeMap.get(lot.originStoreId || '') || 'Loja'}`
-                      : `Devolução de ${storeMap.get(lot.originStoreId || '') || 'Loja'}`;
+                      : lot.originType === 'transfer_in'
+                        ? `Transferência de ${storeMap.get(lot.originStoreId || '') || 'Loja'}`
+                        : `Devolução de ${storeMap.get(lot.originStoreId || '') || 'Loja'}`;
 
                 return (
                   <tr key={lot.id} className="hover:bg-[#F6F5F0]/60">
@@ -418,7 +412,12 @@ export function EntriesView({
                     </td>
                     <td className="font-mono-num px-3 py-2.5 text-xs">
                       <span className={expired ? 'font-semibold text-[#C53030]' : ''}>
-                        {lot.expiryDate} {expired ? '(Vencido)' : ''}
+                        {lot.expiryDate}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-xs">
+                      <span className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${statusBadge.cls}`}>
+                        {statusBadge.label}
                       </span>
                     </td>
                     <td className="font-mono-num pl-3 py-2.5 text-right text-xs">

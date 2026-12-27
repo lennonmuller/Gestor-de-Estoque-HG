@@ -1,0 +1,32 @@
+name: Scheduled Expiry Write-Off
+
+# Opcional: dispara diariamente a baixa automática de lotes vencidos no servidor publicado,
+# mesmo que ninguém tenha a app aberta ou que o alojamento gratuito adormeça por inatividade.
+# Configure os GitHub Secrets:
+#   - APP_URL     (ex.: https://sumos.seudominio.pt)
+#   - CRON_SECRET (mesmo valor configurado no servidor)
+#
+# Atenção: em repositórios públicos o GitHub desativa schedules após 60 dias sem commits.
+# Como alternativa gratuita sem essa limitação, use cron-job.org apontando para POST /api/internal/expiry-check.
+
+on:
+  schedule:
+    - cron: '15 0 * * *' # Diariamente às 00:15 UTC
+  workflow_dispatch:
+
+jobs:
+  trigger-expiry-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call expiry-check endpoint
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Secrets APP_URL e/ou CRON_SECRET não configurados; execução ignorada."
+            exit 0
+          fi
+          curl -fsS --max-time 90 -X POST \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_URL%/}/api/internal/expiry-check"

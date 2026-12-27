@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertCircle, ArrowRight, CheckCircle2, Sun, Moon } from 'lucide-react';
 import { TargetContributionGrid } from '../components/Charts';
+import { SegmentedTabs } from '../components/Motion';
 import { buildTargetCalendar } from '../domain/targets';
 import type {
   AppSettings,
@@ -63,29 +64,29 @@ export function TargetsView({
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-[#1E4D3B] bg-[#1E4D3B] p-4 text-white">
           <div className="text-xs text-white/80">Meta Global de Hoje ({refDate})</div>
-          <div className="font-mono-num mt-1 text-2xl font-semibold">{totalTargetToday} un.</div>
+          <div className="tabular-display mt-1 text-3xl font-bold">{totalTargetToday} un.</div>
           <div className="mt-1 text-xs text-white/80">
-            Vendidas hoje: <span className="font-mono-num font-semibold">{totalSoldToday} un.</span>
+            Vendidas hoje: <span className="tabular-nums font-semibold">{totalSoldToday} un.</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#E2DFD5] bg-white p-4">
+        <div className="card-interactive rounded-xl border border-[#E2DFD5] bg-white p-4">
           <div className="flex items-center justify-between text-xs text-[#5B665F]">
             <span>Turno Diurno ({settings.shiftSplitDayPct}%)</span>
             <Sun className="h-4 w-4 text-[#D97706]" />
           </div>
-          <div className="font-mono-num mt-1 text-2xl font-semibold text-[#1A241E]">
+          <div className="tabular-display mt-1 text-3xl font-bold text-[#1A241E]">
             {totalDayTarget} un.
           </div>
           <div className="mt-1 text-xs text-[#5B665F]">Maior fluxo esperado de clientes</div>
         </div>
 
-        <div className="rounded-xl border border-[#E2DFD5] bg-white p-4">
+        <div className="card-interactive rounded-xl border border-[#E2DFD5] bg-white p-4">
           <div className="flex items-center justify-between text-xs text-[#5B665F]">
             <span>Turno Noturno ({settings.shiftSplitNightPct}%)</span>
             <Moon className="h-4 w-4 text-[#5B665F]" />
           </div>
-          <div className="font-mono-num mt-1 text-2xl font-semibold text-[#1A241E]">
+          <div className="tabular-display mt-1 text-3xl font-bold text-[#1A241E]">
             {totalNightTarget} un.
           </div>
           <div className="mt-1 text-xs text-[#5B665F]">Proporção ajustável em Configurações</div>
@@ -172,28 +173,17 @@ export function TargetsView({
                 Clique num quadrado para consultar o detalhe por turno
               </p>
             </div>
-            <div className="inline-flex rounded-lg border border-[#E2DFD5] bg-[#F6F5F0] p-0.5">
-              {(
-                [
-                  ['week', 'Semana'],
-                  ['month', 'Mês'],
-                  ['year', 'Ano'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setPeriodMode(id)}
-                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    periodMode === id
-                      ? 'bg-white text-[#1E4D3B] shadow-xs'
-                      : 'text-[#5B665F] hover:text-[#1A241E]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <SegmentedTabs
+              ariaLabel="Selecionar período do calendário de metas"
+              variant="white"
+              value={periodMode}
+              onChange={setPeriodMode}
+              options={[
+                { id: 'week', label: 'Semana' },
+                { id: 'month', label: 'Mês' },
+                { id: 'year', label: 'Ano' },
+              ]}
+            />
           </div>
 
           <TargetContributionGrid

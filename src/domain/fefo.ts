@@ -4,11 +4,53 @@ import type {
   JuiceLot,
 } from './types';
 
-export function todayIsoDate(now: Date = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
+export const DEFAULT_STORE_TIMEZONE = 'Europe/Lisbon';
+
+export const ALLOWED_STORE_TIMEZONES = [
+  'Europe/Lisbon',
+  'Atlantic/Azores',
+  'Atlantic/Madeira',
+  'Europe/Madrid',
+  'Europe/London',
+  'Europe/Paris',
+  'America/Sao_Paulo',
+  'UTC',
+] as const;
+
+export function isValidTimeZone(tz: string): boolean {
+  try {
+    Intl.DateTimeFormat('en-CA', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeStoreTimezone(tz?: string | null): string {
+  const trimmed = (tz || '').trim();
+  if (trimmed && isValidTimeZone(trimmed)) return trimmed;
+  return DEFAULT_STORE_TIMEZONE;
+}
+
+export function todayIsoInTimezone(
+  timezone: string = DEFAULT_STORE_TIMEZONE,
+  now: Date = new Date()
+): string {
+  const tz = normalizeStoreTimezone(timezone);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const y = parts.find((p) => p.type === 'year')?.value ?? String(now.getUTCFullYear());
+  const m = parts.find((p) => p.type === 'month')?.value ?? String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = parts.find((p) => p.type === 'day')?.value ?? String(now.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function todayIsoDate(now: Date = new Date()): string {
+  return todayIsoInTimezone(DEFAULT_STORE_TIMEZONE, now);
 }
 
 export function diffDays(fromDate: string, toDate: string): number {

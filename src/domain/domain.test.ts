@@ -14,11 +14,23 @@ import type {
 } from './types';
 
 const settings: AppSettings = {
-  primaryStoreId: 'bairro-azul',
+  primaryStoreId: 'unit-alpha',
+  storeName: 'Unidade Teste Alpha',
+  storeLocation: 'Lisboa',
+  storeInternalCode: 'HG-ALP',
+  storeContactEmail: '',
+  storeContactPhone: '',
+  timezone: 'Europe/Lisbon',
   shiftSplitDayPct: 60,
   shiftSplitNightPct: 40,
+  shiftHoursLabel: '09:00–22:00',
   alertThresholds: { criticalDays: 1, warningDays: 3, attentionDays: 7 },
-  authEnabled: false,
+  rolePermissions: {
+    operatorCanAddPurchases: true,
+    operatorCanAddExternalLoanIn: true,
+    managerCanCorrectOperations: true,
+  },
+  authEnabled: true,
 };
 
 const categories: ProductCategory[] = [
@@ -50,7 +62,7 @@ test('FEFO allocates earliest expiring non-expired lots first and ignores expire
   const lots: JuiceLot[] = [
     {
       id: 'LOT-EXP',
-      storeId: 'bairro-azul',
+      storeId: 'unit-alpha',
       flavorId: 'fl_power',
       qtyInitial: 10,
       qtyRemaining: 10,
@@ -66,7 +78,7 @@ test('FEFO allocates earliest expiring non-expired lots first and ignores expire
     },
     {
       id: 'LOT-LATER',
-      storeId: 'bairro-azul',
+      storeId: 'unit-alpha',
       flavorId: 'fl_power',
       qtyInitial: 20,
       qtyRemaining: 20,
@@ -82,7 +94,7 @@ test('FEFO allocates earliest expiring non-expired lots first and ignores expire
     },
     {
       id: 'LOT-SOON',
-      storeId: 'bairro-azul',
+      storeId: 'unit-alpha',
       flavorId: 'fl_power',
       qtyInitial: 8,
       qtyRemaining: 8,
@@ -131,7 +143,7 @@ test('Smart daily targets divide non-expired stock by days remaining and flag ca
   const lots: JuiceLot[] = [
     {
       id: 'LOT-1',
-      storeId: 'bairro-azul',
+      storeId: 'unit-alpha',
       flavorId: 'fl_power',
       qtyInitial: 30,
       qtyRemaining: 30,
@@ -147,7 +159,7 @@ test('Smart daily targets divide non-expired stock by days remaining and flag ca
     },
     {
       id: 'LOT-EXP-ONLY',
-      storeId: 'bairro-azul',
+      storeId: 'unit-alpha',
       flavorId: 'fl_ginger_lemon',
       qtyInitial: 10,
       qtyRemaining: 10,
@@ -212,7 +224,7 @@ test('Alerts, waste, and optional financials compute accurately without inventin
   const lots: JuiceLot[] = [
     {
       id: 'LOT-E1',
-      storeId: 'bairro-azul',
+      storeId: 'unit-alpha',
       flavorId: 'fl_power',
       qtyInitial: 5,
       qtyRemaining: 5,
@@ -310,7 +322,7 @@ test('Alerts, waste, and optional financials compute accurately without inventin
   const manualLots: JuiceLot[] = [
     {
       id: 'LOT-MAN-1',
-      storeId: 'bairro-azul',
+      storeId: 'unit-alpha',
       flavorId: 'fl_power',
       qtyInitial: 10,
       qtyRemaining: 10,

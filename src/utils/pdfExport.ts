@@ -23,16 +23,21 @@ export function downloadPdfReport(params: {
   filename: string;
   title: string;
   subtitle: string;
+  storeLabel?: string;
   headers: string[];
   rows: Array<Array<string | number>>;
   summaryLines?: string[];
 }): void {
-  const { filename, title, subtitle, headers, rows, summaryLines } = params;
+  const { filename, title, subtitle, storeLabel, headers, rows, summaryLines } = params;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
   doc.setFontSize(15);
   doc.setTextColor(30, 77, 59);
-  doc.text('Gestor de Estoque de Sumos · Bairro Azul, Lisboa', 14, 16);
+  doc.text(
+    storeLabel ? `Gestor de Estoque de Sumos · ${storeLabel}` : 'Gestor de Estoque de Sumos',
+    14,
+    16
+  );
 
   doc.setFontSize(12);
   doc.setTextColor(26, 36, 30);

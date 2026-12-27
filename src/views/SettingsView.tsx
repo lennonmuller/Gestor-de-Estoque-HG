@@ -1,9 +1,22 @@
 import React, { useState } from 'react';
-import { Download, Lock, Plus, RefreshCw, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import {
+  Building2,
+  Download,
+  FolderOpen,
+  HardDrive,
+  KeyRound,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { ALLOWED_STORE_TIMEZONES } from '../domain/fefo';
 import type {
   AppSettings,
   ProductCategory,
   ProductFlavor,
+  RolePermissionsConfig,
   StoreUnit,
 } from '../domain/types';
 
@@ -13,28 +26,32 @@ export function SettingsView({
   flavors,
   stores,
   hasDemoData,
-  envManagedAuth,
   onSaveSettings,
   onAddCategory,
   onAddFlavor,
   onUpdateFlavor,
-  onAddStore,
   onResetDemo,
   onClearDemo,
   onDownloadBackup,
   onRestoreBackup,
-  onEnableAuth,
-  onDisableAuth,
+  onChangePassword,
 }: {
   settings: AppSettings;
   categories: ProductCategory[];
   flavors: ProductFlavor[];
   stores: StoreUnit[];
   hasDemoData: boolean;
-  envManagedAuth: boolean;
   onSaveSettings: (payload: {
+    storeName: string;
+    storeLocation: string;
+    storeInternalCode: string;
+    storeContactEmail: string;
+    storeContactPhone: string;
+    timezone: string;
     shiftSplitDayPct: number;
+    shiftHoursLabel: string;
     alertThresholds: { criticalDays: number; warningDays: number; attentionDays: number };
+    rolePermissions: RolePermissionsConfig;
   }) => Promise<void>;
   onAddCategory: (name: string) => Promise<void>;
   onAddFlavor: (payload: {
@@ -47,18 +64,28 @@ export function SettingsView({
     id: string,
     payload: { sellingPrice?: number | null; dailyCapacity?: number }
   ) => Promise<void>;
-  onAddStore: (payload: { name: string; city: string }) => Promise<void>;
   onResetDemo: () => Promise<void>;
   onClearDemo: () => Promise<void>;
   onDownloadBackup: () => Promise<void>;
   onRestoreBackup: (data: unknown) => Promise<void>;
-  onEnableAuth: (passcode: string) => Promise<void>;
-  onDisableAuth: () => Promise<void>;
+  onChangePassword: (payload: { currentPassword: string; newPassword: string }) => Promise<void>;
 }) {
+  const [storeName, setStoreName] = useState(settings.storeName);
+  const [storeLocation, setStoreLocation] = useState(settings.storeLocation);
+  const [storeInternalCode, setStoreInternalCode] = useState(settings.storeInternalCode);
+  const [storeContactEmail, setStoreContactEmail] = useState(settings.storeContactEmail);
+  const [storeContactPhone, setStoreContactPhone] = useState(settings.storeContactPhone);
+  const [timezone, setTimezone] = useState(settings.timezone || 'Europe/Lisbon');
+  const [shiftHoursLabel, setShiftHoursLabel] = useState(settings.shiftHoursLabel);
+
   const [dayPct, setDayPct] = useState<number>(settings.shiftSplitDayPct);
   const [critDays, setCritDays] = useState<number>(settings.alertThresholds.criticalDays);
   const [warnDays, setWarnDays] = useState<number>(settings.alertThresholds.warningDays);
   const [attDays, setAttDays] = useState<number>(settings.alertThresholds.attentionDays);
+
+  const [opPurchases, setOpPurchases] = useState(settings.rolePermissions.operatorCanAddPurchases);
+  const [opLoanIn, setOpLoanIn] = useState(settings.rolePermissions.operatorCanAddExternalLoanIn);
+  const [mgrCorrect, setMgrCorrect] = useState(settings.rolePermissions.managerCanCorrectOperations);
 
   const [newCatName, setNewCatName] = useState('');
   const [newFlCatId, setNewFlCatId] = useState(categories[0]?.id || '');
@@ -66,12 +93,13 @@ export function SettingsView({
   const [newFlCap, setNewFlCap] = useState(14);
   const [newFlPrice, setNewFlPrice] = useState('');
 
-  const [newStoreName, setNewStoreName] = useState('');
-  const [newStoreCity, setNewStoreCity] = useState('Lisboa');
-  const [newPasscode, setNewPasscode] = useState('');
+  const [currPw, setCurrPw] = useState('');
+  const [nextPw, setNextPw] = useState('');
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDemoAction, setConfirmDemoAction] = useState<'load' | 'clear' | null>(null);
+  const isDesktop = typeof window !== 'undefined' && Boolean(window.desktopApp?.isDesktop);
 
   const runAction = async (fn: () => Promise<void>, successText: string) => {
     setStatusMsg(null);
@@ -90,7 +118,7 @@ export function SettingsView({
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      await runAction(() => onRestoreBackup(parsed), 'Cópia de segurança restaurada com sucesso.');
+      await runAction(() => onRestoreBackup(parsed), 'Cópia de segurança da unidade restaurada.');
     } catch {
       setErrorMsg('Ficheiro JSON de backup inválido.');
     } finally {
@@ -117,12 +145,111 @@ export function SettingsView({
         </div>
       ) : null}
 
-      {/* 1. Shift Distribution & Expiry Thresholds */}
-      <section className="rounded-xl border border-[#E2DFD5] bg-white p-5 space-y-4">
-        <h2 className="font-display text-base font-bold text-[#1A241E]">
-          Distribuição de Turnos e Alertas de Validade
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* 1. Dynamic Store Identity, Shifts, Alert Thresholds & Permissions */}
+      <section className="rounded-xl border border-[#E2DFD5] bg-white p-5 space-y-5">
+        <div className="flex items-center gap-2">
+          <Building2 className="h-4 w-4 text-[#1E4D3B]" />
+          <h2 className="font-display text-base font-bold text-[#1A241E]">
+            Identidade da Unidade e Parâmetros Operacionais
+          </h2>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label htmlFor="st-name" className="block text-xs font-semibold text-[#5B665F]">
+              Nome da Unidade
+            </label>
+            <input
+              id="st-name"
+              type="text"
+              value={storeName}
+              onChange={(e) => setStoreName(e.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-[#E2DFD5] px-3 text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="st-loc" className="block text-xs font-semibold text-[#5B665F]">
+              Localização / Cidade
+            </label>
+            <input
+              id="st-loc"
+              type="text"
+              value={storeLocation}
+              onChange={(e) => setStoreLocation(e.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-[#E2DFD5] px-3 text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="st-code" className="block text-xs font-semibold text-[#5B665F]">
+              Código Interno da Unidade
+            </label>
+            <input
+              id="st-code"
+              type="text"
+              value={storeInternalCode}
+              onChange={(e) => setStoreInternalCode(e.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-[#E2DFD5] px-3 font-mono text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="st-email" className="block text-xs font-semibold text-[#5B665F]">
+              Email de Contacto da Unidade
+            </label>
+            <input
+              id="st-email"
+              type="email"
+              value={storeContactEmail}
+              onChange={(e) => setStoreContactEmail(e.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-[#E2DFD5] px-3 text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="st-phone" className="block text-xs font-semibold text-[#5B665F]">
+              Telefone de Contacto
+            </label>
+            <input
+              id="st-phone"
+              type="text"
+              value={storeContactPhone}
+              onChange={(e) => setStoreContactPhone(e.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-[#E2DFD5] px-3 text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="st-hours" className="block text-xs font-semibold text-[#5B665F]">
+              Horário dos Turnos
+            </label>
+            <input
+              id="st-hours"
+              type="text"
+              value={shiftHoursLabel}
+              onChange={(e) => setShiftHoursLabel(e.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-[#E2DFD5] px-3 text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="st-tz" className="block text-xs font-semibold text-[#5B665F]">
+              Fuso Horário da Unidade
+            </label>
+            <select
+              id="st-tz"
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-[#E2DFD5] bg-white px-3 text-sm"
+            >
+              {ALLOWED_STORE_TIMEZONES.map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+            </select>
+            <div className="mt-1 text-[11px] text-[#5B665F]">
+              Usado para a baixa automática diária de lotes vencidos.
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-4 border-t border-[#EFECE4] pt-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1">
             <label htmlFor="set-day-pct" className="block text-xs font-semibold text-[#5B665F]">
               Turno Diurno (%)
@@ -130,10 +257,10 @@ export function SettingsView({
             <input
               id="set-day-pct"
               type="number"
-              min={0}
-              max={100}
+              min={10}
+              max={90}
               value={dayPct}
-              onChange={(e) => setDayPct(Math.min(100, Math.max(0, Number(e.target.value))))}
+              onChange={(e) => setDayPct(Math.min(90, Math.max(10, Number(e.target.value))))}
               className="font-mono-num h-10 w-full rounded-lg border border-[#E2DFD5] px-3 text-sm font-semibold"
             />
             <div className="text-[11px] text-[#5B665F]">
@@ -162,9 +289,9 @@ export function SettingsView({
             <input
               id="set-warn"
               type="number"
-              min={0}
+              min={1}
               value={warnDays}
-              onChange={(e) => setWarnDays(Math.max(0, Number(e.target.value)))}
+              onChange={(e) => setWarnDays(Math.max(1, Number(e.target.value)))}
               className="font-mono-num h-10 w-full rounded-lg border border-[#E2DFD5] px-3 text-sm"
             />
           </div>
@@ -176,12 +303,43 @@ export function SettingsView({
             <input
               id="set-att"
               type="number"
-              min={0}
+              min={2}
               value={attDays}
-              onChange={(e) => setAttDays(Math.max(0, Number(e.target.value)))}
+              onChange={(e) => setAttDays(Math.max(2, Number(e.target.value)))}
               className="font-mono-num h-10 w-full rounded-lg border border-[#E2DFD5] px-3 text-sm"
             />
           </div>
+        </div>
+
+        <div className="space-y-2 border-t border-[#EFECE4] pt-4">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#1E4D3B]">
+            <ShieldCheck className="h-4 w-4" />
+            <span>Permissões configuráveis da unidade (verificadas no backend)</span>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-[#1A241E]">
+            <input
+              type="checkbox"
+              checked={opPurchases}
+              onChange={(e) => setOpPurchases(e.target.checked)}
+            />
+            <span>Permitir que Operadores registem entradas de compras</span>
+          </label>
+          <label className="flex items-center gap-2 text-xs text-[#1A241E]">
+            <input
+              type="checkbox"
+              checked={opLoanIn}
+              onChange={(e) => setOpLoanIn(e.target.checked)}
+            />
+            <span>Permitir que Operadores registem empréstimos manuais recebidos</span>
+          </label>
+          <label className="flex items-center gap-2 text-xs text-[#1A241E]">
+            <input
+              type="checkbox"
+              checked={mgrCorrect}
+              onChange={(e) => setMgrCorrect(e.target.checked)}
+            />
+            <span>Permitir que Gerentes corrijam movimentações no histórico</span>
+          </label>
         </div>
 
         <div className="flex justify-end">
@@ -191,31 +349,43 @@ export function SettingsView({
               runAction(
                 () =>
                   onSaveSettings({
+                    storeName,
+                    storeLocation,
+                    storeInternalCode,
+                    storeContactEmail,
+                    storeContactPhone,
+                    timezone,
                     shiftSplitDayPct: dayPct,
+                    shiftHoursLabel,
                     alertThresholds: {
                       criticalDays: critDays,
                       warningDays: warnDays,
                       attentionDays: attDays,
                     },
+                    rolePermissions: {
+                      operatorCanAddPurchases: opPurchases,
+                      operatorCanAddExternalLoanIn: opLoanIn,
+                      managerCanCorrectOperations: mgrCorrect,
+                    },
                   }),
-                'Parâmetros de turnos e alertas guardados na base de dados.'
+                'Identidade e parâmetros da unidade guardados no servidor.'
               )
             }
-            className="rounded-lg bg-[#1E4D3B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#163B2D]"
+            className="rounded-lg bg-[#1E4D3B] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#163B2D]"
           >
-            Guardar Parâmetros
+            Guardar Configurações
           </button>
         </div>
       </section>
 
-      {/* 2. Catalog Extensibility (Categories & Flavors) */}
+      {/* 2. Catalog Extensibility */}
       <section className="rounded-xl border border-[#E2DFD5] bg-white p-5 space-y-5">
         <div>
           <h2 className="font-display text-base font-bold text-[#1A241E]">
-            Catálogo de Categorias, Sabores, Capacidade e Preço Opcional
+            Catálogo Exclusivo de {settings.storeName}
           </h2>
           <p className="text-xs text-[#5B665F]">
-            Adicione novos sabores ou categorias sem alterar código; preços de venda são opcionais
+            Cada unidade mantém o seu próprio catálogo de categorias, sabores, capacidades e preços.
           </p>
         </div>
 
@@ -238,7 +408,7 @@ export function SettingsView({
                   runAction(async () => {
                     await onAddCategory(newCatName);
                     setNewCatName('');
-                  }, 'Categoria adicionada ao catálogo.')
+                  }, 'Categoria adicionada ao catálogo da unidade.')
                 }
                 className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#1E4D3B] px-3 py-2 text-xs font-semibold text-white whitespace-nowrap"
               >
@@ -253,7 +423,6 @@ export function SettingsView({
             </h3>
             <div className="grid gap-2 sm:grid-cols-2">
               <select
-                aria-label="Categoria do novo sabor"
                 value={newFlCatId}
                 onChange={(e) => setNewFlCatId(e.target.value)}
                 className="h-9 min-w-0 w-full rounded-lg border border-[#E2DFD5] bg-white px-2.5 text-xs"
@@ -304,7 +473,7 @@ export function SettingsView({
                     setNewFlPrice('');
                   }, 'Novo sabor adicionado.')
                 }
-                className="inline-flex items-center gap-1 rounded-lg bg-[#1E4D3B] px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#1E4D3B] px-3.5 py-2 text-xs font-semibold text-white"
               >
                 <Plus className="h-3.5 w-3.5" /> Criar Sabor
               </button>
@@ -312,15 +481,14 @@ export function SettingsView({
           </div>
         </div>
 
-        {/* Inline capacity & optional selling price table */}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[600px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[#E2DFD5] font-semibold text-[#5B665F]">
                 <th className="py-2 pr-3">Categoria</th>
                 <th className="px-3 py-2">Sabor</th>
-                <th className="px-3 py-2">Capacidade Diária (un.)</th>
-                <th className="pl-3 py-2">Preço de Venda (€ · Opcional)</th>
+                <th className="px-3 py-2">Capacidade Diária</th>
+                <th className="pl-3 py-2">Preço de Venda (€)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2DFD5]">
@@ -360,7 +528,7 @@ export function SettingsView({
                           if (next !== fl.sellingPrice) {
                             void runAction(
                               () => onUpdateFlavor(fl.id, { sellingPrice: next }),
-                              `Preço opcional de ${fl.name} atualizado.`
+                              `Preço de ${fl.name} atualizado.`
                             );
                           }
                         }}
@@ -375,12 +543,15 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* 3. Lisbon Stores + Backup / Demo Data + Private Access */}
+      {/* 3. Network Directory + Backup / Demo + Password Change */}
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="min-w-0 rounded-xl border border-[#E2DFD5] bg-white p-5 space-y-4">
           <h2 className="font-display text-base font-bold text-[#1A241E]">
-            Lojas Parceiras para Empréstimos
+            Diretório de Unidades na Rede
           </h2>
+          <p className="text-xs text-[#5B665F]">
+            Novas lojas são criadas pelo Administrador da Plataforma na Consola da Plataforma.
+          </p>
           <div className="space-y-1.5 text-sm">
             {stores.map((s) => (
               <div
@@ -389,142 +560,174 @@ export function SettingsView({
               >
                 <span className="font-medium">{s.name}</span>
                 <span className="text-xs text-[#5B665F]">
-                  {s.city} {s.isPrimary ? '· Unidade Principal' : ''}
+                  {s.location} {s.id === settings.primaryStoreId ? '· Unidade Atual' : ''}
                 </span>
               </div>
             ))}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <input
-              type="text"
-              placeholder="Nova loja (ex.: Honest Greens Marquês)"
-              value={newStoreName}
-              onChange={(e) => setNewStoreName(e.target.value)}
-              className="h-9 min-w-[160px] flex-1 rounded-lg border border-[#E2DFD5] px-3 text-xs"
-            />
-            <input
-              type="text"
-              placeholder="Cidade"
-              value={newStoreCity}
-              onChange={(e) => setNewStoreCity(e.target.value)}
-              className="h-9 w-24 rounded-lg border border-[#E2DFD5] px-2.5 text-xs"
-            />
-            <button
-              type="button"
-              onClick={() =>
-                runAction(async () => {
-                  await onAddStore({ name: newStoreName, city: newStoreCity });
-                  setNewStoreName('');
-                }, 'Loja parceira adicionada.')
-              }
-              className="shrink-0 rounded-lg bg-[#1E4D3B] px-3 py-2 text-xs font-semibold text-white whitespace-nowrap"
-            >
-              Adicionar
-            </button>
           </div>
         </section>
 
         <section className="min-w-0 rounded-xl border border-[#E2DFD5] bg-white p-5 space-y-5">
           <div className="space-y-2">
             <h2 className="font-display text-base font-bold text-[#1A241E]">
-              Cópias de Segurança (SQLite) e Dados Demo
+              Backup Isolado & Dados Demo ({settings.storeName})
             </h2>
             <p className="text-xs text-[#5B665F]">
-              Exporte ou restaure toda a base de dados em JSON, ou limpe os dados fictícios antes da operação real.
+              Exporta e restaura exclusivamente os dados desta unidade.
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => runAction(onDownloadBackup, 'Backup JSON transferido.')}
+                onClick={() => runAction(onDownloadBackup, 'Backup JSON da unidade transferido.')}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2DFD5] px-3.5 py-2 text-xs font-semibold hover:bg-[#EFECE4]"
               >
                 <Download className="h-3.5 w-3.5" /> Exportar Backup
               </button>
-
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E2DFD5] px-3.5 py-2 text-xs font-semibold hover:bg-[#EFECE4]">
                 <Upload className="h-3.5 w-3.5" />
                 <span>Restaurar Backup</span>
-                <input
-                  type="file"
-                  accept="application/json"
-                  onChange={handleRestoreFile}
-                  className="sr-only"
-                />
+                <input type="file" accept="application/json" onChange={handleRestoreFile} className="sr-only" />
               </label>
-
               {hasDemoData ? (
                 <button
                   type="button"
-                  onClick={() =>
-                    runAction(onClearDemo, 'Dados de demonstração removidos. Loja pronta para operação real.')
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2 text-xs font-semibold text-[#C53030] hover:bg-[#FEE2E2]"
+                  onClick={() => setConfirmDemoAction('clear')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2 text-xs font-semibold text-[#C53030]"
                 >
-                  <Trash2 className="h-3.5 w-3.5" /> Limpar Dados Demo
+                  <Trash2 className="h-3.5 w-3.5" /> Limpar Demo
                 </button>
               ) : null}
-
               <button
                 type="button"
-                onClick={() =>
-                  runAction(onResetDemo, 'Dados de demonstração repostos.')
-                }
+                onClick={() => setConfirmDemoAction('load')}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2DFD5] px-3.5 py-2 text-xs font-semibold hover:bg-[#EFECE4]"
               >
-                <RefreshCw className="h-3.5 w-3.5" /> Repor Dados Demo
+                <RefreshCw className="h-3.5 w-3.5" /> Carregar Demo
               </button>
             </div>
-          </div>
 
-          <div className="border-t border-[#E2DFD5] pt-4 space-y-2">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-[#1E4D3B]" />
-              <h3 className="text-sm font-bold text-[#1A241E]">
-                Acesso Privado da Loja
-              </h3>
-            </div>
-            {settings.authEnabled ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#EAF2EE] px-3 py-2.5 text-xs">
-                <span className="font-medium text-[#1E4D3B]">
-                  Proteção por código ativa (verificada no servidor)
-                </span>
-                {!envManagedAuth ? (
+            {confirmDemoAction ? (
+              <div className="mt-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E] space-y-2">
+                <p className="font-medium">
+                  {confirmDemoAction === 'clear'
+                    ? 'Confirma que pretende remover todos os dados de demonstração? Os registos reais serão mantidos intactos.'
+                    : 'Confirma que pretende carregar dados fictícios de demonstração? Serão claramente marcados como [Demo] e não substituem registos reais.'}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const action = confirmDemoAction;
+                      setConfirmDemoAction(null);
+                      if (action === 'clear') {
+                        await runAction(onClearDemo, 'Dados de demonstração removidos.');
+                      } else {
+                        await runAction(onResetDemo, 'Dados de demonstração carregados.');
+                      }
+                    }}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold text-white ${
+                      confirmDemoAction === 'clear'
+                        ? 'bg-[#C53030] hover:bg-[#9B2C2C]'
+                        : 'bg-[#1E4D3B] hover:bg-[#163B2D]'
+                    }`}
+                  >
+                    Confirmar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDemoAction(null)}
+                    className="rounded-md border border-[#E2DFD5] bg-white px-3 py-1.5 text-xs font-semibold text-[#1A241E]"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {isDesktop ? (
+              <div className="mt-3 border-t border-[#EFECE4] pt-3 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#1E4D3B]">
+                  <HardDrive className="h-3.5 w-3.5" />
+                  <span>Cópia de Segurança Local (Aplicação Windows)</span>
+                </div>
+                <p className="text-[11px] text-[#5B665F]">
+                  Os seus dados ficam guardados automaticamente em AppData\Roaming\GestorEstoqueHonestGreens (não são apagados ao atualizar ou desinstalar).
+                </p>
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() =>
-                      runAction(onDisableAuth, 'Proteção por código desativada para modo local.')
+                      runAction(async () => {
+                        const res = await window.desktopApp!.backupNow();
+                        setStatusMsg(`Backup local criado: ${res.fileName} (integridade: ${res.integrity}).`);
+                      }, 'Backup local criado com sucesso.')
                     }
-                    className="rounded border border-[#1E4D3B] px-2.5 py-1 font-semibold text-[#1E4D3B] hover:bg-white"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#C7DCD1] bg-[#EAF2EE] px-3 py-1.5 text-xs font-semibold text-[#1E4D3B] hover:bg-[#DCEAE2]"
                   >
-                    Desativar Código
+                    <Download className="h-3.5 w-3.5" /> Criar Backup Agora
                   </button>
-                ) : (
-                  <span className="text-[#5B665F]">Gerido por STORE_ACCESS_CODE</span>
-                )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      runAction(async () => {
+                        await window.desktopApp!.openBackupsFolder();
+                      }, 'Pasta de backups aberta.')
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2DFD5] px-3 py-1.5 text-xs font-semibold hover:bg-[#EFECE4]"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" /> Abrir Pasta de Backups
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      runAction(async () => {
+                        const check = await window.desktopApp!.checkIntegrity();
+                        if (!check.ok) throw new Error(`Falha de integridade: ${check.detail}`);
+                      }, 'Base de dados íntegra (PRAGMA integrity_check: ok).')
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2DFD5] px-3 py-1.5 text-xs font-semibold hover:bg-[#EFECE4]"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#15803D]" /> Verificar Integridade
+                  </button>
+                </div>
               </div>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                <input
-                  type="password"
-                  placeholder="Definir código de acesso (mín. 4 car.)"
-                  value={newPasscode}
-                  onChange={(e) => setNewPasscode(e.target.value)}
-                  className="h-9 min-w-[180px] flex-1 rounded-lg border border-[#E2DFD5] px-3 text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    runAction(async () => {
-                      await onEnableAuth(newPasscode);
-                      setNewPasscode('');
-                    }, 'Código de acesso privado ativado.')
-                  }
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E4D3B] px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap"
-                >
-                  <Lock className="h-3.5 w-3.5" /> Ativar Proteção
-                </button>
-              </div>
-            )}
+            ) : null}
+          </div>
+
+          <div className="border-t border-[#EFECE4] pt-4 space-y-2">
+            <div className="flex items-center gap-2 text-sm font-bold">
+              <KeyRound className="h-4 w-4 text-[#1E4D3B]" />
+              <span>Alterar a minha palavra-passe</span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input
+                type="password"
+                placeholder="Palavra-passe atual"
+                value={currPw}
+                onChange={(e) => setCurrPw(e.target.value)}
+                className="h-9 rounded-lg border border-[#E2DFD5] px-3 text-xs"
+              />
+              <input
+                type="password"
+                placeholder="Nova (mín. 10 caracteres)"
+                value={nextPw}
+                onChange={(e) => setNextPw(e.target.value)}
+                className="h-9 rounded-lg border border-[#E2DFD5] px-3 text-xs"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                runAction(async () => {
+                  await onChangePassword({ currentPassword: currPw, newPassword: nextPw });
+                  setCurrPw('');
+                  setNextPw('');
+                }, 'Palavra-passe atualizada e outras sessões encerradas.')
+              }
+              className="rounded-lg border border-[#1E4D3B] px-3.5 py-1.5 text-xs font-semibold text-[#1E4D3B] hover:bg-[#F2F6F4]"
+            >
+              Atualizar palavra-passe
+            </button>
           </div>
         </section>
       </div>

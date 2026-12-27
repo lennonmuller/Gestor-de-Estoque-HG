@@ -135,12 +135,14 @@ export function computeAlerts(params: {
       title: 'Meta diária geral cumprida',
       detail: `${totalSoldToday} un. vendidas hoje contra meta prevista de ${totalTarget} un.`,
     });
-  } else if (alerts.every((a) => a.severity === 'green')) {
+  }
+  const hasExpiredPending = alerts.some((a) => a.id.startsWith('expired_'));
+  if (!hasExpiredPending && !alerts.some((a) => a.severity === 'green')) {
     alerts.push({
-      id: 'all_nominal',
+      id: 'no_pending_expiry',
       severity: 'green',
-      title: 'Operação de estoque regular',
-      detail: 'Sem lotes vencidos ou riscos críticos de desperdício no momento.',
+      title: 'Sem baixas de validade pendentes',
+      detail: 'Todos os lotes vencidos foram regularizados automaticamente e não há vencidos disponíveis para venda.',
     });
   }
 

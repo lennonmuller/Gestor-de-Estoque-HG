@@ -1,26 +1,31 @@
-import type { AppSnapshot } from '../domain/types';
-
-// Session token held strictly in memory (never localStorage / sessionStorage)
-let memoryToken: string | null = null;
-
-export function setMemoryToken(token: string | null): void {
-  memoryToken = token;
-}
-
-export function getMemoryToken(): string | null {
-  return memoryToken;
-}
+import type {
+  ActiveSessionContext,
+  AppSnapshot,
+  AuditLogEntry,
+  InventoryLossRecord,
+  LossReason,
+  PlatformStoreSummary,
+  PlatformUserSummary,
+  RolePermissionsConfig,
+  StoreInvitationRecord,
+  StoreRole,
+  StoreUnit,
+  StoreUserRecord,
+  TenantStatus,
+} from '../domain/types';
 
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body) {
     headers.set('Content-Type', 'application/json');
   }
-  if (memoryToken) {
-    headers.set('Authorization', `Bearer ${memoryToken}`);
-  }
 
-  const res = await fetch(url, { ...init, headers });
+  const res = await fetch(url, {
+    ...init,
+    headers,
+    credentials: 'include',
+  });
+
   const text = await res.text();
   let data: unknown = {};
   try {
@@ -30,13 +35,15 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
-    const errObj = data as { error?: string; authRequired?: boolean };
+    const errObj = data as { error?: string; authRequired?: boolean; tenantRequired?: boolean };
     const err = new Error(errObj.error || `Erro HTTP ${res.status}`) as Error & {
       status?: number;
       authRequired?: boolean;
+      tenantRequired?: boolean;
     };
     err.status = res.status;
     err.authRequired = errObj.authRequired;
+    err.tenantRequired = errObj.tenantRequired;
     throw err;
   }
 
@@ -44,43 +51,103 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  // --- Auth & Session ---
   getAuthStatus: () =>
-    request<{ authRequired: boolean; authenticated: boolean; envManaged: boolean }>(
-      '/api/auth/status'
-    ),
+    request<{
+      needsBootstrap: boolean;
+      authenticated: boolean;
+      session: ActiveSessionContext | null;
+      existingStores?: Array<{ id: string; name: string; location: string; isPrimary: boolean }>;
+    }>('/api/auth/status'),
 
-  login: async (passcode: string) => {
-    const res = await request<{ token: string; authenticated: boolean }>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ passcode }),
-    });
-    setMemoryToken(res.token);
-    return res;
-  },
-
-  claimPasscode: async (passcode: string) => {
-    const res = await request<{ token: string; authenticated: boolean; authRequired: boolean }>(
-      '/api/auth/claim',
+  bootstrapPlatform: (payload: {
+    email: string;
+    password: string;
+    displayName: string;
+    tenantId?: string;
+    createNewStore?: boolean;
+    storeName?: string;
+    storeLocation?: string;
+  }) =>
+    request<{ authenticated: boolean; session: ActiveSessionContext | null }>(
+      '/api/auth/bootstrap',
       {
         method: 'POST',
-        body: JSON.stringify({ passcode }),
+        body: JSON.stringify(payload),
       }
-    );
-    setMemoryToken(res.token);
-    return res;
-  },
+    ),
 
-  logout: async () => {
-    await request('/api/auth/logout', { method: 'POST' });
-    setMemoryToken(null);
-  },
+  login: (email: string, password: string) =>
+    request<{ authenticated: boolean; session: ActiveSessionContext | null }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
 
-  disableAuth: () =>
-    request<{ ok: boolean; authRequired: boolean }>('/api/auth/disable', {
+  logout: () => request<{ ok: boolean; authenticated: boolean }>('/api/auth/logout', { method: 'POST' }),
+
+  switchTenant: (tenantId: string) =>
+    request<{ session: ActiveSessionContext | null }>('/api/auth/switch-tenant', {
+      method: 'POST',
+      body: JSON.stringify({ tenantId }),
+    }),
+
+  exitSupportSession: () =>
+    request<{ session: ActiveSessionContext | null }>('/api/auth/exit-support', {
       method: 'POST',
     }),
 
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    request<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  previewInvite: (token: string) =>
+    request<{
+      tenantName: string;
+      tenantLocation: string;
+      maskedEmail: string;
+      email: string;
+      role: StoreRole;
+      status: string;
+      expiresAt: string;
+      accountExists: boolean;
+    }>(`/api/auth/invite/${encodeURIComponent(token)}`),
+
+  acceptInvite: (token: string, payload: { displayName?: string; password: string }) =>
+    request<{ authenticated: boolean; session: ActiveSessionContext | null }>(
+      `/api/auth/invite/${encodeURIComponent(token)}/accept`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  forgotPassword: (email: string) =>
+    request<{ ok: boolean; message: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+
+  checkResetToken: (token: string) =>
+    request<{ valid: boolean; maskedEmail?: string; expiresAt?: string; error?: string }>(
+      `/api/auth/reset-password/${encodeURIComponent(token)}`
+    ),
+
+  completeResetPassword: (token: string, password: string) =>
+    request<{ ok: boolean }>(`/api/auth/reset-password/${encodeURIComponent(token)}`, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
+
+  // --- Tenant Operational Data ---
   getBootstrap: () => request<AppSnapshot>('/api/bootstrap'),
+
+  markNotificationsRead: (id?: string) =>
+    request<{ ok: boolean; snapshot: AppSnapshot }>('/api/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify(id ? { id } : {}),
+    }),
 
   addPurchase: (payload: {
     flavorId: string;
@@ -162,9 +229,109 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  // --- Losses & Auto-Expiry ---
+  getLosses: (params?: {
+    startDate?: string;
+    endDate?: string;
+    categoryId?: string;
+    flavorId?: string;
+    lotId?: string;
+    reason?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.startDate) qs.set('startDate', params.startDate);
+    if (params?.endDate) qs.set('endDate', params.endDate);
+    if (params?.categoryId) qs.set('categoryId', params.categoryId);
+    if (params?.flavorId) qs.set('flavorId', params.flavorId);
+    if (params?.lotId) qs.set('lotId', params.lotId);
+    if (params?.reason) qs.set('reason', params.reason);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ losses: InventoryLossRecord[] }>(`/api/losses${suffix}`);
+  },
+
+  recordManualLoss: (payload: {
+    lotId: string;
+    qty: number;
+    reason: LossReason;
+    notes: string;
+  }) =>
+    request<{ lossId: string; opId: string; snapshot: AppSnapshot }>('/api/losses/manual', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  reverseLoss: (lossId: string, reason: string) =>
+    request<{ ok: true; snapshot: AppSnapshot }>(
+      `/api/losses/${encodeURIComponent(lossId)}/reverse`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }
+    ),
+
+  runExpiryCheck: () =>
+    request<{
+      summary: {
+        checkedDate: string;
+        timezone: string;
+        lotsProcessed: number;
+        unitsWrittenOff: number;
+        status: 'success' | 'failed';
+        errorMessage: string | null;
+      };
+      snapshot: AppSnapshot;
+    }>('/api/losses/run-check', { method: 'POST' }),
+
+  // --- Inter-Store Transfers ---
+  createTransfer: (payload: {
+    destinationTenantId: string;
+    sourceLotId: string;
+    qty: number;
+    reason?: string;
+    notes?: string;
+    sendNow?: boolean;
+  }) =>
+    request<{ transferId: string; transferCode: string; snapshot: AppSnapshot }>('/api/transfers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  sendTransfer: (transferId: string) =>
+    request<{ ok: true; snapshot: AppSnapshot }>(
+      `/api/transfers/${encodeURIComponent(transferId)}/send`,
+      { method: 'POST' }
+    ),
+
+  receiveTransfer: (transferId: string, payload: { qtyReceived: number; notes?: string }) =>
+    request<{ ok: true; snapshot: AppSnapshot }>(
+      `/api/transfers/${encodeURIComponent(transferId)}/receive`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  closeTransfer: (transferId: string, payload: { action: 'cancel' | 'reject'; notes?: string }) =>
+    request<{ ok: true; snapshot: AppSnapshot }>(
+      `/api/transfers/${encodeURIComponent(transferId)}/close`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  // --- Settings & Catalog ---
   updateSettings: (payload: {
+    storeName?: string;
+    storeLocation?: string;
+    storeInternalCode?: string;
+    storeContactEmail?: string;
+    storeContactPhone?: string;
+    timezone?: string;
     shiftSplitDayPct: number;
+    shiftHoursLabel?: string;
     alertThresholds: { criticalDays: number; warningDays: number; attentionDays: number };
+    rolePermissions?: Partial<RolePermissionsConfig>;
   }) =>
     request<{ ok: true; snapshot: AppSnapshot }>('/api/settings', {
       method: 'PUT',
@@ -197,12 +364,6 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  addStore: (payload: { name: string; city?: string }) =>
-    request<{ id: string; snapshot: AppSnapshot }>('/api/stores', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
   resetDemo: () =>
     request<{ ok: true; snapshot: AppSnapshot }>('/api/demo/reset', { method: 'POST' }),
 
@@ -210,11 +371,110 @@ export const api = {
     request<{ ok: true; snapshot: AppSnapshot }>('/api/demo/clear', { method: 'POST' }),
 
   getBackup: () =>
-    request<{ exportedAt: string; app: string; version: number; data: AppSnapshot }>('/api/backup'),
+    request<{
+      exportedAt: string;
+      app: string;
+      tenantId: string;
+      tenantName: string;
+      version: number;
+      data: AppSnapshot;
+    }>('/api/backup'),
 
   restoreBackup: (payload: unknown) =>
     request<{ ok: true; snapshot: AppSnapshot }>('/api/restore', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  getAuditLogs: () => request<{ logs: AuditLogEntry[] }>('/api/audit-logs'),
+
+  // --- Store User Management ---
+  getStoreUsers: () =>
+    request<{ users: StoreUserRecord[]; invitations: StoreInvitationRecord[] }>('/api/users'),
+
+  inviteUser: (payload: { email: string; role: StoreRole }) =>
+    request<{ id: string; invitePath: string; expiresAt: string }>('/api/users/invite', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  revokeInvitation: (id: string) =>
+    request<{ ok: boolean }>(`/api/users/invitations/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST',
+    }),
+
+  updateStoreUser: (
+    membershipId: string,
+    payload: { role?: StoreRole; status?: 'active' | 'suspended' | 'revoked' }
+  ) =>
+    request<{ ok: boolean }>(`/api/users/${encodeURIComponent(membershipId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  generateUserResetLink: (userId: string) =>
+    request<{ resetPath: string; expiresAt: string }>(
+      `/api/users/${encodeURIComponent(userId)}/reset-link`,
+      { method: 'POST' }
+    ),
+
+  // --- Platform Admin Console ---
+  getPlatformOverview: () =>
+    request<{
+      stores: PlatformStoreSummary[];
+      users: PlatformUserSummary[];
+      auditLogs: AuditLogEntry[];
+    }>('/api/platform/overview'),
+
+  createPlatformStore: (payload: {
+    name: string;
+    location?: string;
+    internalCode?: string;
+    contactEmail?: string;
+    contactPhone?: string;
+    isDemo?: boolean;
+  }) =>
+    request<{ id: string; store: StoreUnit }>('/api/platform/stores', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updatePlatformStore: (
+    id: string,
+    payload: { name?: string; location?: string; status?: TenantStatus }
+  ) =>
+    request<{ ok: boolean; store: StoreUnit }>(`/api/platform/stores/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  assignPlatformMembership: (payload: { email: string; tenantId: string; role: StoreRole }) =>
+    request<{ ok: boolean }>('/api/platform/memberships', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  invitePlatformStoreUser: (tenantId: string, payload: { email: string; role: StoreRole }) =>
+    request<{ id: string; invitePath: string; expiresAt: string }>(
+      `/api/platform/stores/${encodeURIComponent(tenantId)}/invite`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  generatePlatformResetLink: (userId: string) =>
+    request<{ resetPath: string; expiresAt: string }>(
+      `/api/platform/users/${encodeURIComponent(userId)}/reset-link`,
+      { method: 'POST' }
+    ),
+
+  enterSupportAccess: (tenantId: string, reason: string) =>
+    request<{ session: ActiveSessionContext | null }>(
+      `/api/platform/stores/${encodeURIComponent(tenantId)}/support-access`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }
+    ),
 };

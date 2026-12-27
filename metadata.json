@@ -1,6 +1,6 @@
 {
-  "name": "Gestor de Estoque de Sumos — Bairro Azul",
-  "description": "Ferramenta operacional independente para gestão de estoque de sumos (Cold Pressed, Kombucha e Shots) com controlo de lotes, validades FEFO, metas diárias por turno e empréstimos entre lojas.",
+  "name": "Gestor de Estoque de Sumos",
+  "description": "Ferramenta operacional independente multi-loja para gestão de estoque de sumos (Cold Pressed, Kombucha e Shots) com controlo de lotes, validades FEFO, metas diárias por turno, transferências inter-lojas e acessos RBAC.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

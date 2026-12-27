@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { RotateCcw, Search, X } from 'lucide-react';
+import { AnimatedDialog } from '../components/Motion';
 import type {
   OperationRecord,
   OperationType,
@@ -14,6 +15,12 @@ const TYPE_LABELS: Record<OperationType, { label: string; tone: string }> = {
   loan_out: { label: 'Empréstimo Enviado', tone: 'bg-[#FFF7ED] text-[#D97706]' },
   return_in: { label: 'Devolução Recebida', tone: 'bg-[#EAF2EE] text-[#1E4D3B]' },
   return_out: { label: 'Devolução Enviada', tone: 'bg-[#FEFCE8] text-[#854D0E]' },
+  transfer_out: { label: 'Transf. Enviada', tone: 'bg-[#FFF7ED] text-[#9A3412]' },
+  transfer_in: { label: 'Transf. Recebida', tone: 'bg-[#EFF6FF] text-[#1D4ED8]' },
+  transfer_reversal: { label: 'Estorno Transf.', tone: 'bg-[#F6F5F0] text-[#5B665F]' },
+  expiry_writeoff: { label: 'Baixa Vencimento', tone: 'bg-[#FEF2F2] text-[#991B1B]' },
+  manual_loss: { label: 'Perda Manual', tone: 'bg-[#FFF7ED] text-[#9A3412]' },
+  loss_reversal: { label: 'Estorno Perda', tone: 'bg-[#EFF6FF] text-[#1D4ED8]' },
   correction: { label: 'Correção / Estorno', tone: 'bg-[#FEF2F2] text-[#C53030]' },
 };
 
@@ -21,11 +28,13 @@ export function HistoryView({
   operations,
   categories,
   flavors,
+  canCorrect = true,
   onCorrectOperation,
 }: {
   operations: OperationRecord[];
   categories: ProductCategory[];
   flavors: ProductFlavor[];
+  canCorrect?: boolean;
   onCorrectOperation: (payload: {
     operationId: string;
     reason: string;
@@ -188,7 +197,9 @@ export function HistoryView({
                       {op.notes || '—'}
                     </td>
                     <td className="pl-3 py-3 text-right">
-                      {op.type !== 'correction' ? (
+                      {!['correction', 'expiry_writeoff', 'manual_loss', 'loss_reversal'].includes(
+                        op.type
+                      ) && canCorrect ? (
                         <button
                           type="button"
                           onClick={() => openCorrection(op)}
@@ -197,10 +208,19 @@ export function HistoryView({
                           <RotateCcw className="h-3 w-3" />
                           <span>Corrigir</span>
                         </button>
-                      ) : (
+                      ) : ['expiry_writeoff', 'manual_loss'].includes(op.type) ? (
+                        <span
+                          className="text-[11px] font-medium text-[#5B665F]"
+                          title="Utilize Estorno Auditável em Relatórios → Perdas e Desperdício"
+                        >
+                          Estorno em Relatórios
+                        </span>
+                      ) : op.relatedOpId ? (
                         <span className="font-mono-num text-[11px] text-[#5B665F]">
                           Ref. {op.relatedOpId}
                         </span>
+                      ) : (
+                        <span className="text-[11px] text-[#5B665F]">—</span>
                       )}
                     </td>
                   </tr>
@@ -211,14 +231,13 @@ export function HistoryView({
         </div>
       </section>
 
-      {correctingOp ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Corrigir ou Estornar Operação"
-            className="w-full max-w-md rounded-xl border border-[#E2DFD5] bg-white p-5 shadow-xl"
-          >
+      <AnimatedDialog
+        open={Boolean(correctingOp)}
+        onClose={() => setCorrectingOp(null)}
+        ariaLabel="Corrigir ou Estornar Operação"
+      >
+        {correctingOp ? (
+          <div>
             <div className="mb-4 flex items-center justify-between">
               <h3 className="font-display text-base font-bold text-[#1A241E]">
                 Corrigir Operação {correctingOp.id}
@@ -293,8 +312,8 @@ export function HistoryView({
               </div>
             </form>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </AnimatedDialog>
     </div>
   );
 }

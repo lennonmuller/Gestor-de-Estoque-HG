@@ -4,14 +4,32 @@ import type {
   DailySalesLog,
   DashboardMetrics,
   FinancialMetrics,
+  InventoryLossRecord,
   JuiceLot,
   LoanRecord,
+  LossReason,
+  LossReportMetrics,
   OperationRecord,
   ProductCategory,
   ProductFlavor,
   ProductTargetDetail,
   WasteMetrics,
 } from './types';
+
+export const LOSS_REASON_LABELS: Record<LossReason, string> = {
+  expiry: 'Vencimento',
+  damage: 'Danificação',
+  operational: 'Perda operacional',
+  stock_adjustment: 'Ajuste de estoque',
+  other: 'Outros',
+};
+
+function previousMonthKey(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  if (!y || !m) return monthKey;
+  if (m === 1) return `${y - 1}-12`;
+  return `${y}-${String(m - 1).padStart(2, '0')}`;
+}
 
 export function computeDashboardMetrics(params: {
   categories: ProductCategory[];
@@ -203,20 +221,39 @@ export function computeWasteMetrics(params: {
   flavors: ProductFlavor[];
   lots: JuiceLot[];
   loans: LoanRecord[];
+  losses?: InventoryLossRecord[];
   targets: ProductTargetDetail[];
   settings: AppSettings;
   refDate: string;
 }): WasteMetrics {
-  const { categories, flavors, lots, loans, targets, settings, refDate } = params;
+  const { categories, flavors, lots, loans, losses = [], targets, settings, refDate } = params;
   const catMap = new Map(categories.map((c) => [c.id, c.name]));
   const flavorMap = new Map(flavors.map((f) => [f.id, f]));
 
-  const expired = lots.filter((l) => l.qtyRemaining > 0 && isLotExpired(l, refDate));
-  const expiredUnits = expired.reduce((s, l) => s + l.qtyRemaining, 0);
+  const activeLosses = losses.filter((l) => l.status === 'active');
+  const activeAutoLotIds = new Set(
+    activeLosses.filter((l) => l.source === 'auto_expiry').map((l) => l.lotId)
+  );
+
+  // Unprocessed expired lots still sitting with qtyRemaining > 0
+  const pendingExpired = lots.filter(
+    (l) => l.qtyRemaining > 0 && isLotExpired(l, refDate) && !activeAutoLotIds.has(l.id)
+  );
+  const pendingExpiredUnits = pendingExpired.reduce((s, l) => s + l.qtyRemaining, 0);
+  const writtenOffUnits = activeLosses.reduce((s, l) => s + l.qtyLost, 0);
+  const expiredUnits = writtenOffUnits + pendingExpiredUnits;
 
   let anyCost = false;
   let valueSum = 0;
-  const expiredLots = expired.map((l) => {
+
+  for (const loss of activeLosses) {
+    if (loss.totalEstimatedLoss !== null) {
+      anyCost = true;
+      valueSum += loss.totalEstimatedLoss;
+    }
+  }
+
+  const expiredLots = pendingExpired.map((l) => {
     const fl = flavorMap.get(l.flavorId);
     const loss = l.unitCost !== null ? Number((l.unitCost * l.qtyRemaining).toFixed(2)) : null;
     if (loss !== null) {
@@ -232,6 +269,48 @@ export function computeWasteMetrics(params: {
       estimatedLoss: loss,
     };
   });
+
+  // Also compute current month vs previous month loss KPIs
+  const currentMonth = refDate.slice(0, 7);
+  const prevMonth = previousMonthKey(currentMonth);
+  let currentMonthUnits = 0;
+  let previousMonthUnits = 0;
+  let currentMonthHasCost = false;
+  let currentMonthValueSum = 0;
+
+  for (const loss of activeLosses) {
+    const m = (loss.writeOffDate || loss.expiryDate).slice(0, 7);
+    if (m === currentMonth) {
+      currentMonthUnits += loss.qtyLost;
+      if (loss.totalEstimatedLoss !== null) {
+        currentMonthHasCost = true;
+        currentMonthValueSum += loss.totalEstimatedLoss;
+      }
+    } else if (m === prevMonth) {
+      previousMonthUnits += loss.qtyLost;
+    }
+  }
+  for (const l of pendingExpired) {
+    const m = l.expiryDate.slice(0, 7);
+    if (m === currentMonth) {
+      currentMonthUnits += l.qtyRemaining;
+      if (l.unitCost !== null) {
+        currentMonthHasCost = true;
+        currentMonthValueSum += l.unitCost * l.qtyRemaining;
+      }
+    } else if (m === prevMonth) {
+      previousMonthUnits += l.qtyRemaining;
+    }
+  }
+
+  const momDeltaPct =
+    previousMonthUnits > 0
+      ? Number((((currentMonthUnits - previousMonthUnits) / previousMonthUnits) * 100).toFixed(1))
+      : null;
+
+  const totalEnteredQty = lots.reduce((s, l) => s + l.qtyInitial, 0);
+  const wastePctOfEntries =
+    totalEnteredQty > 0 ? Number(((expiredUnits / totalEnteredQty) * 100).toFixed(1)) : 0;
 
   // Units transferred to other stores before expiry (prevented waste)
   const transferredBeforeExpiryUnits = loans
@@ -249,7 +328,13 @@ export function computeWasteMetrics(params: {
   }, 0);
 
   const byMonthMap = new Map<string, { expiredUnits: number; transferredUnits: number }>();
-  for (const l of expired) {
+  for (const loss of activeLosses) {
+    const m = (loss.writeOffDate || loss.expiryDate).slice(0, 7);
+    const cur = byMonthMap.get(m) ?? { expiredUnits: 0, transferredUnits: 0 };
+    cur.expiredUnits += loss.qtyLost;
+    byMonthMap.set(m, cur);
+  }
+  for (const l of pendingExpired) {
     const m = l.expiryDate.slice(0, 7);
     const cur = byMonthMap.get(m) ?? { expiredUnits: 0, transferredUnits: 0 };
     cur.expiredUnits += l.qtyRemaining;
@@ -270,11 +355,216 @@ export function computeWasteMetrics(params: {
 
   return {
     expiredUnits,
+    pendingExpiredUnits,
+    writtenOffUnits,
     expiredValue: anyCost ? Number(valueSum.toFixed(2)) : null,
+    currentMonthUnits,
+    previousMonthUnits,
+    currentMonthValue: currentMonthHasCost ? Number(currentMonthValueSum.toFixed(2)) : null,
+    momDeltaPct,
+    wastePctOfEntries,
     transferredBeforeExpiryUnits,
     atRiskUnits,
     expiredLots,
     byMonth,
+  };
+}
+
+export function computeLossReportMetrics(params: {
+  categories: ProductCategory[];
+  flavors: ProductFlavor[];
+  lots: JuiceLot[];
+  salesLogs: DailySalesLog[];
+  losses: InventoryLossRecord[];
+  refDate: string;
+}): LossReportMetrics {
+  const { lots, salesLogs, losses, refDate } = params;
+  const activeLosses = losses.filter((l) => l.status === 'active');
+
+  const totalLostQty = activeLosses.reduce((s, l) => s + l.qtyLost, 0);
+  const expiryLostQty = activeLosses
+    .filter((l) => l.reason === 'expiry')
+    .reduce((s, l) => s + l.qtyLost, 0);
+
+  let hasAnyCostedLoss = false;
+  let totalFinancialSum = 0;
+  for (const loss of activeLosses) {
+    if (loss.totalEstimatedLoss !== null) {
+      hasAnyCostedLoss = true;
+      totalFinancialSum += loss.totalEstimatedLoss;
+    }
+  }
+
+  const affectedLotsSet = new Set(activeLosses.map((l) => l.lotId));
+
+  // Grouping maps
+  const byCatMap = new Map<string, { name: string; qty: number; value: number; hasCost: boolean }>();
+  const byFlavorMap = new Map<
+    string,
+    { name: string; categoryName: string; qty: number; value: number; hasCost: boolean }
+  >();
+  const byReasonMap = new Map<
+    LossReason,
+    { reason: LossReason; label: string; qty: number; value: number; hasCost: boolean }
+  >();
+  const byMonthMap = new Map<
+    string,
+    {
+      month: string;
+      qtyLost: number;
+      financialSum: number;
+      hasCost: boolean;
+      boughtQty: number;
+      soldQty: number;
+    }
+  >();
+
+  const ensureMonth = (month: string) => {
+    let entry = byMonthMap.get(month);
+    if (!entry) {
+      entry = { month, qtyLost: 0, financialSum: 0, hasCost: false, boughtQty: 0, soldQty: 0 };
+      byMonthMap.set(month, entry);
+    }
+    return entry;
+  };
+
+  for (const loss of activeLosses) {
+    const catKey = loss.categoryNameSnapshot || 'Sem categoria';
+    const catEntry = byCatMap.get(catKey) ?? { name: catKey, qty: 0, value: 0, hasCost: false };
+    catEntry.qty += loss.qtyLost;
+    if (loss.totalEstimatedLoss !== null) {
+      catEntry.hasCost = true;
+      catEntry.value += loss.totalEstimatedLoss;
+    }
+    byCatMap.set(catKey, catEntry);
+
+    const flKey = `${catKey}::${loss.flavorNameSnapshot}`;
+    const flEntry = byFlavorMap.get(flKey) ?? {
+      name: loss.flavorNameSnapshot || 'Produto',
+      categoryName: catKey,
+      qty: 0,
+      value: 0,
+      hasCost: false,
+    };
+    flEntry.qty += loss.qtyLost;
+    if (loss.totalEstimatedLoss !== null) {
+      flEntry.hasCost = true;
+      flEntry.value += loss.totalEstimatedLoss;
+    }
+    byFlavorMap.set(flKey, flEntry);
+
+    const rEntry = byReasonMap.get(loss.reason) ?? {
+      reason: loss.reason,
+      label: LOSS_REASON_LABELS[loss.reason] || loss.reason,
+      qty: 0,
+      value: 0,
+      hasCost: false,
+    };
+    rEntry.qty += loss.qtyLost;
+    if (loss.totalEstimatedLoss !== null) {
+      rEntry.hasCost = true;
+      rEntry.value += loss.totalEstimatedLoss;
+    }
+    byReasonMap.set(loss.reason, rEntry);
+
+    const mEntry = ensureMonth((loss.writeOffDate || loss.expiryDate).slice(0, 7));
+    mEntry.qtyLost += loss.qtyLost;
+    if (loss.totalEstimatedLoss !== null) {
+      mEntry.hasCost = true;
+      mEntry.financialSum += loss.totalEstimatedLoss;
+    }
+  }
+
+  let boughtQty = 0;
+  for (const l of lots) {
+    boughtQty += l.qtyInitial;
+    const mEntry = ensureMonth(l.entryDate.slice(0, 7));
+    mEntry.boughtQty += l.qtyInitial;
+  }
+
+  let soldQty = 0;
+  for (const s of salesLogs) {
+    soldQty += s.qtySold;
+    const mEntry = ensureMonth(s.saleDate.slice(0, 7));
+    mEntry.soldQty += s.qtySold;
+  }
+
+  const byCategory = Array.from(byCatMap.values())
+    .sort((a, b) => b.qty - a.qty)
+    .map((c) => ({
+      name: c.name,
+      qty: c.qty,
+      value: c.hasCost ? Number(c.value.toFixed(2)) : null,
+    }));
+
+  const byFlavor = Array.from(byFlavorMap.values())
+    .sort((a, b) => b.qty - a.qty)
+    .map((f) => ({
+      name: f.name,
+      categoryName: f.categoryName,
+      qty: f.qty,
+      value: f.hasCost ? Number(f.value.toFixed(2)) : null,
+    }));
+
+  const byReason = Array.from(byReasonMap.values())
+    .sort((a, b) => b.qty - a.qty)
+    .map((r) => ({
+      reason: r.reason,
+      label: r.label,
+      qty: r.qty,
+      value: r.hasCost ? Number(r.value.toFixed(2)) : null,
+    }));
+
+  const byMonth = Array.from(byMonthMap.values())
+    .sort((a, b) => a.month.localeCompare(b.month))
+    .map((m) => ({
+      month: m.month,
+      qtyLost: m.qtyLost,
+      financialLoss: m.hasCost ? Number(m.financialSum.toFixed(2)) : null,
+      boughtQty: m.boughtQty,
+      soldQty: m.soldQty,
+    }));
+
+  const currentMonth = refDate.slice(0, 7);
+  const prevMonth = previousMonthKey(currentMonth);
+  const curMonthEntry = byMonthMap.get(currentMonth);
+  const prevMonthEntry = byMonthMap.get(prevMonth);
+  const currentMonthUnits = curMonthEntry?.qtyLost ?? 0;
+  const previousMonthUnits = prevMonthEntry?.qtyLost ?? 0;
+  const currentMonthValue = curMonthEntry?.hasCost
+    ? Number(curMonthEntry.financialSum.toFixed(2))
+    : null;
+  const momDeltaPct =
+    previousMonthUnits > 0
+      ? Number((((currentMonthUnits - previousMonthUnits) / previousMonthUnits) * 100).toFixed(1))
+      : null;
+
+  const wastePctVsEntries =
+    boughtQty > 0 ? Number(((totalLostQty / boughtQty) * 100).toFixed(1)) : 0;
+
+  return {
+    totalLostQty,
+    expiryLostQty,
+    estimatedFinancialLoss: hasAnyCostedLoss ? Number(totalFinancialSum.toFixed(2)) : null,
+    hasAnyCostedLoss,
+    affectedLotsCount: affectedLotsSet.size,
+    topLostFlavor: byFlavor[0] ? { name: byFlavor[0].name, qty: byFlavor[0].qty } : null,
+    topWasteCategory: byCategory[0] ? { name: byCategory[0].name, qty: byCategory[0].qty } : null,
+    totalEnteredQty: boughtQty,
+    wastePctVsEntries,
+    currentMonthUnits,
+    previousMonthUnits,
+    currentMonthValue,
+    momDeltaPct,
+    byMonth,
+    byCategory,
+    byFlavor,
+    byReason,
+    comparison: {
+      boughtQty,
+      soldQty,
+      lostQty: totalLostQty,
+    },
   };
 }
 

@@ -1,0 +1,44 @@
+appId: pt.bairroazul.gestorestoquesumos
+productName: Gestor de Estoque de Sumos
+copyright: "Ferramenta operacional independente — não oficial"
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - dist-desktop/**/*
+  - package.json
+  - "!**/*.map"
+  - "!data/**"
+  - "!src/**"
+  - "!server/**"
+  - "!electron/**"
+  - "!scripts/**"
+  - "!release/**"
+  - "!.env*"
+  - "!*.md"
+
+asar: true
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+  signAndEditExecutable: true
+
+nsis:
+  artifactName: GestorEstoque-HonestGreens-Setup.exe
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Gestor de Estoque - Bairro Azul
+  deleteAppDataOnUninstall: false
+  uninstallDisplayName: Gestor de Estoque de Sumos (Honest Greens - Bairro Azul)
+  language: "2070"

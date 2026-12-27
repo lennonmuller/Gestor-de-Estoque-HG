@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRightLeft, CheckCircle2, Minus, Plus } from 'lucide-react';
+import { SegmentedTabs } from '../components/Motion';
 import { allocateFefo, getAvailableStockForFlavor, sortLotsFefo } from '../domain/fefo';
 import type {
   AppSettings,
@@ -212,36 +213,22 @@ export function OutputsView({
     <div className="space-y-6">
       {/* Section Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-[#E2DFD5] bg-white p-1">
-          <button
-            type="button"
-            onClick={() => setSection('sales')}
-            className={`rounded-md px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-              section === 'sales'
-                ? 'bg-[#1E4D3B] text-white'
-                : 'text-[#5B665F] hover:text-[#1A241E]'
-            }`}
-          >
-            A. Vendas Diárias (FEFO)
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('loan_out')}
-            className={`rounded-md px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-              section === 'loan_out'
-                ? 'bg-[#1E4D3B] text-white'
-                : 'text-[#5B665F] hover:text-[#1A241E]'
-            }`}
-          >
-            B. Empréstimos / Transferências
-          </button>
-        </div>
+        <SegmentedTabs
+          ariaLabel="Tipo de saída"
+          value={section}
+          onChange={setSection}
+          options={[
+            { id: 'sales', label: 'A. Vendas Diárias (FEFO)' },
+            { id: 'loan_out', label: 'B. Empréstimos / Transferências' },
+          ]}
+        />
       </div>
 
       {section === 'sales' ? (
         <form
+          key="sales-form"
           onSubmit={handleSaveDailySales}
-          className="rounded-xl border border-[#E2DFD5] bg-white p-5 space-y-5"
+          className="animate-view-enter rounded-xl border border-[#E2DFD5] bg-white p-5 space-y-5"
         >
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E2DFD5] pb-4">
             <div>
@@ -402,15 +389,16 @@ export function OutputsView({
         </form>
       ) : (
         <form
+          key="loan-form"
           onSubmit={handleCreateLoanOut}
-          className="rounded-xl border border-[#E2DFD5] bg-white p-5 space-y-4"
+          className="animate-view-enter rounded-xl border border-[#E2DFD5] bg-white p-5 space-y-4"
         >
           <div className="border-b border-[#E2DFD5] pb-4">
             <h2 className="font-display text-base font-bold text-[#1A241E]">
               Empréstimo / Transferência para Outra Loja
             </h2>
             <p className="text-xs text-[#5B665F]">
-              Reduz imediatamente o estoque de Bairro Azul e cria registo pendente de devolução
+              Reduz imediatamente o estoque de {settings.storeName} e cria registo pendente de devolução
             </p>
           </div>
 

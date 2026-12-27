@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Build outputs
+dist/
+dist-desktop/
+dist-ssr/
+release/
+*.tsbuildinfo
+
+# Environment & secrets (NEVER commit real credentials)
+.env
+.env.*
+!.env.example
+
+# Runtime databases & backups (NEVER commit store operational data)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.db.bak
+*.sha256
+
+# Logs & temp artifacts
+logs/
+*.log
+npm-debug.log*
+.playwright-cli/
+.pw_verify/
+tmp/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

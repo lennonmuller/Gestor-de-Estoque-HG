@@ -1,9 +1,10 @@
 {
-  "name": "gestor-estoque-sumos-bairro-azul",
-  "description": "Gestor de Estoque de Sumos para operação diária (Cold Pressed, Kombucha e Shots) com FEFO, metas por turno, empréstimos entre lojas e persistência em SQLite.",
+  "name": "gestor-estoque-sumos-multitenant",
+  "description": "Plataforma multi-loja de gestão de estoque de sumos (Cold Pressed, Kombucha e Shots) com autenticação, RBAC, FEFO, transferências inter-lojas e SQLite.",
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "main": "dist-desktop/main.cjs",
   "scripts": {
     "predev": "[ -d node_modules/.bin ] || bun install || npm install",
     "dev": "tsx server.ts",
@@ -13,7 +14,13 @@
     "preview": "vite preview",
     "prelint": "[ -d node_modules/.bin ] || bun install || npm install",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/domain/domain.test.ts"
+    "test": "tsx --test src/domain/domain.test.ts server/multitenant.test.ts server/losses.test.ts server/deployment.test.ts",
+    "backup": "node scripts/backup-sqlite.mjs",
+    "restore": "node scripts/restore-sqlite.mjs",
+    "desktop:icon": "node scripts/generate-icon.mjs",
+    "desktop:build": "node scripts/build-desktop.mjs",
+    "desktop:start": "npm run desktop:build && electron .",
+    "desktop:pack:win": "npm run desktop:build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -34,6 +41,9 @@
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
+    "electron": "37.10.3",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
     "typescript": "^7.0.2"
   }
 }

@@ -1,0 +1,43 @@
+name: Build Windows Installer (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Build desktop frontend & Electron main/preload bundle
+        run: npm run desktop:build
+
+      - name: Package Windows x64 NSIS installer (.exe)
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Upload GestorEstoque-HonestGreens-Setup.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GestorEstoque-HonestGreens-Setup-Windows-x64
+          path: release/GestorEstoque-HonestGreens-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
