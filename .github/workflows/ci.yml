@@ -9,12 +9,13 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
 
@@ -25,6 +26,10 @@ jobs:
         run: npm run lint
 
       - name: Run automated test suite
+        timeout-minutes: 3
+        env:
+          CI: 'true'
+          NODE_NO_WARNINGS: '1'
         run: npm test
 
       - name: Production Vite build

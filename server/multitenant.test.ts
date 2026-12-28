@@ -82,6 +82,8 @@ async function startTestServer(dbPath: string): Promise<{
     db,
     baseUrl,
     close: async () => {
+      server.closeIdleConnections?.();
+      server.closeAllConnections?.();
       await new Promise<void>((r) => server.close(() => r()));
       db.close();
     },

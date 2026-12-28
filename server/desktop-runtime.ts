@@ -292,7 +292,16 @@ export async function startEmbeddedDesktopServer(params: {
     closed = true;
     clearInterval(backupTimer);
     stopExpiryScheduler();
-    await new Promise<void>((r) => server.close(() => r()));
+    server.closeIdleConnections?.();
+    server.closeAllConnections?.();
+    await new Promise<void>((r) => {
+      const fallback = setTimeout(r, 2000);
+      if (typeof fallback.unref === 'function') fallback.unref();
+      server.close(() => {
+        clearTimeout(fallback);
+        r();
+      });
+    });
     try {
       db.close();
     } catch {

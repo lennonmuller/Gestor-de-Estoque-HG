@@ -43,6 +43,8 @@ test('Health check, CRON_SECRET expiry endpoint, and Cookie SameSite=Lax hardeni
     else process.env.COOKIE_SAME_SITE = prevSameSite;
     if (prevCookieSecure === undefined) delete process.env.COOKIE_SECURE;
     else process.env.COOKIE_SECURE = prevCookieSecure;
+    server.closeIdleConnections?.();
+    server.closeAllConnections?.();
     await new Promise<void>((r) => server.close(() => r()));
     db.close();
     rmSync(dir, { recursive: true, force: true });
