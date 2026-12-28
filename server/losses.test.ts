@@ -88,9 +88,15 @@ function addDays(isoDate: string, days: number): string {
 
 test('Scenarios A–F: automated expiry write-off, transfers, idempotency, missing cost, and tenant isolation', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'hg-losses-test-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const srv = await startTestServer(join(dir, 'losses.db'));
-  t.after(() => srv.close());
+  let srv: Awaited<ReturnType<typeof startTestServer>> | null = null;
+  t.after(async () => {
+    try {
+      await srv?.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  srv = await startTestServer(join(dir, 'losses.db'));
 
   const adminA = createClient(srv.baseUrl);
   const boot = await adminA.request('POST', '/api/auth/bootstrap', {
@@ -408,7 +414,14 @@ test('Scenarios A–F: automated expiry write-off, transfers, idempotency, missi
 
 test('Timezone rollover and v2 pre-losses migration preserve existing data cleanly', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'hg-tz-mig-test-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let migrated: DatabaseSync | null = null;
+  t.after(() => {
+    try {
+      migrated?.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   // Check timezone formatting handles UTC vs Pacific/Lisbon cleanly
   const sampleInstant = new Date('2026-12-27T00:30:00Z');
@@ -464,8 +477,7 @@ test('Timezone rollover and v2 pre-losses migration preserve existing data clean
   `);
   legacy.close();
 
-  const migrated = openDatabase(dbPath);
-  t.after(() => migrated.close());
+  migrated = openDatabase(dbPath);
 
   // Existing operation row must be preserved intact
   const opCount = migrated.prepare('SELECT COUNT(*) as c FROM operations_log').get() as { c: number };
